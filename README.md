@@ -2,13 +2,19 @@
 
 Build script that generates Ubuntu golang build containers for both local and remote registries with multi-arch build options.  A single Dockerfile based on the [docker-library](https://github.com/docker-library) repositories: [buildpack-deps](https://github.com/docker-library/buildpack-deps), and [golang](https://github.com/docker-library/golang) is used with docker build args.
 
- - [docker.io/rpinz/golang:1.19-bionic](https://hub.docker.com/r/rpinz/golang)
- - [docker.io/rpinz/golang:1.19-focal](https://hub.docker.com/r/rpinz/golang)
- - [docker.io/rpinz/golang:1.19-jammy](https://hub.docker.com/r/rpinz/golang)
+The build script selects the latest stable Go release and builds tags in the
+form `<go-version>-<ubuntu-codename>` for Ubuntu bionic, focal, jammy, noble,
+and resolute, on amd64 and arm64. The Dockerfile defaults to Go 1.27.5 when
+used directly. Builds copy the toolchain from the official Go image.
 
- - [ghcr.io/rpinz/golang:1.19-bionic](https://github.com/rpinz/golang)
- - [ghcr.io/rpinz/golang:1.19-focal](https://github.com/rpinz/golang)
- - [ghcr.io/rpinz/golang:1.19-jammy](https://github.com/rpinz/golang)
+Packages follow Ubuntu's upstream buildpack-deps variants, using the last
+upstream versions for bionic and focal. The images retain additional build
+tools and include Fossil alongside Git, Mercurial, and Subversion; bionic and
+focal also include Bazaar. Applications may require additional libraries.
+
+Images are published to [Docker Hub](https://hub.docker.com/r/rpinz/golang),
+[GitHub Container Registry](https://github.com/rpinz/golang), and GitLab's
+container registry by the respective build commands.
 
 # PLEASE NOTE: To reduce attack surface in a production environment, these containers should only be used during multi-stage builds as the build container, with run-time containers generated from official builds.
 

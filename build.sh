@@ -24,9 +24,11 @@ OSVENDORS=(
 
 # os versions
 OSVERSIONS=(
-  "bionic" # 18.04
-  "focal"  # 20.04
-  "jammy"  # 22.04
+  "bionic"   # 18.04
+  "focal"    # 20.04
+  "jammy"    # 22.04
+  "noble"    # 24.04
+  "resolute" # 26.04
 )
 
 # os platforms
@@ -46,15 +48,10 @@ GOVERSIONS=(
 # End of dynamic data
 #
 
-# latest golang version
-GOLATEST="$(curl -s https://go.dev/VERSION?m=text)" # get latest version
-GOLATEST="${GOLATEST##??}" # remove first 2 characters ("go")
-GOVERSIONS+="${GOLATEST:-1.19}" # add latest to versions list
-
 # concatenate and clean platform list
-OSPLATFORMS="${OSPLATFORMS[@]}" # concatenate array
-OSPLATFORMS="${OSPLATFORMS//[[:space:]]/}" # remove whitespace
-OSPLATFORMS="${OSPLATFORMS%?}" # remove last character (trailing comma)
+OSPLATFORM_LIST="${OSPLATFORMS[*]}" # concatenate array
+OSPLATFORM_LIST="${OSPLATFORM_LIST//[[:space:]]/}" # remove whitespace
+OSPLATFORM_LIST="${OSPLATFORM_LIST%?}" # remove last character (trailing comma)
 
 GOLANG="golang"
 DOCKER_ARGS=()
@@ -63,7 +60,7 @@ OSVENDOR=""
 OSVERSION=""
 REGISTRY=""
 COMMAND=""
-NO_CACHE=""
+NO_CACHE=()
 
 # functions
 
@@ -83,7 +80,9 @@ get_command() {
 
 get_nocache() {
   if [ "${1:-}" = "no" ]; then
-    echo "--no-cache"
+    NO_CACHE=(--no-cache)
+  else
+    NO_CACHE=()
   fi
 }
 
@@ -97,9 +96,7 @@ get_args() {
 }
 
 docker() {
-  (
-    $(which docker) $*
-  )
+  command docker "$@"
 }
 
 push() {
@@ -108,16 +105,16 @@ push() {
 }
 
 pull() {
-  if [ "$COMMAND" != "buildx" -a "$(docker images | grep -e ${OSVENDOR}.*${OSVERSION})" = "" ]; then
+  if [ "$COMMAND" != "buildx" ] && ! docker images | grep -e "${OSVENDOR}.*${OSVERSION}" > /dev/null; then
     echo " 🐳 Pulling $1"
     docker pull "$1"
   fi
 }
 
 build() {
-  get_args $*
+  get_args "$@"
   echo " 🐳 Building $1 for $OSVENDOR $OSVERSION"
-  docker build $NO_CACHE ${DOCKER_ARGS[@]} .
+  docker build "${NO_CACHE[@]}" "${DOCKER_ARGS[@]}" .
 }
 
 buildx_create() {
@@ -157,22 +154,22 @@ buildx_prune() {
 }
 
 buildx() {
-  get_args $*
+  get_args "$@"
   if [ "$COMMAND" = "buildx" ]; then
     echo " 🐳 Buildxing $1 for $OSVENDOR $OSVERSION"
-    docker buildx build $NO_CACHE --platform "${OSPLATFORMS// }" ${DOCKER_ARGS[@]} --push .
+    docker buildx build "${NO_CACHE[@]}" --platform "$OSPLATFORM_LIST" "${DOCKER_ARGS[@]}" --push .
   fi
 }
 
 builder() {
   case "$1" in
     "buildx")
-      for REGISTRY in ${REGISTRIES[@]}; do
+      for REGISTRY in "${REGISTRIES[@]}"; do
         buildx "${REGISTRY}/${GOLANG}:${GOVERSION}-${OSVERSION}"
       done
     ;;
     "build")
-      for REGISTRY in ${REGISTRIES[@]}; do
+      for REGISTRY in "${REGISTRIES[@]}"; do
         build "${REGISTRY}/${GOLANG}:${GOVERSION}-${OSVERSION}" \
           && push "${REGISTRY}/${GOLANG}:${GOVERSION}-${OSVERSION}"
       done
@@ -181,15 +178,24 @@ builder() {
       build "${GOLANG}:${GOVERSION}-${OSVERSION}"
     ;;
     *)
-      usage $*
+      usage "$@"
   esac
 }
 
 loop() {
-  for OSVENDOR in ${OSVENDORS[@]}; do
-    for OSVERSION in ${OSVERSIONS[@]}; do
+  local latest
+  latest="$(curl -fsSL https://go.dev/VERSION?m=text)" || return 1
+  latest="${latest%%$'\n'*}"
+  if [[ ! "$latest" =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "Unable to determine the latest stable Go version" >&2
+    return 1
+  fi
+  GOVERSIONS+=("${latest#go}")
+
+  for OSVENDOR in "${OSVENDORS[@]}"; do
+    for OSVERSION in "${OSVERSIONS[@]}"; do
       pull "${OSVENDOR}:${OSVERSION}"
-      for GOVERSION in ${GOVERSIONS[@]}; do
+      for GOVERSION in "${GOVERSIONS[@]}"; do
         builder "$COMMAND"
       done
     done
@@ -197,8 +203,8 @@ loop() {
 }
 
 main() {
-  COMMAND="$(get_command ${1:-usage})"
-  NO_CACHE="$(get_nocache ${2:-})"
+  COMMAND="$(get_command "${1:-usage}")"
+  get_nocache "${2:-}"
 
   case "$COMMAND" in
     "create")
@@ -206,7 +212,7 @@ main() {
       buildx_use "$GOLANG"
       buildx_pull
       COMMAND="buildx"
-      loop $*
+      loop "$@"
       buildx_stop "$GOLANG"
     ;;
     "destroy")
@@ -216,17 +222,17 @@ main() {
     "buildx")
       buildx_use "$GOLANG"
       buildx_pull
-      loop $*
+      loop "$@"
       buildx_stop "$GOLANG"
     ;;
     "build"|"local")
-      loop $*
+      loop "$@"
     ;;
     "usage")
-      usage $*
+      usage "$@"
   esac
 }
 
-main $*
+main "$@"
 
 # EOF
