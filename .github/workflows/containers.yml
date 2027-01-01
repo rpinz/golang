@@ -1,0 +1,104 @@
+name: Container CI and publishing
+
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.version.outputs.go }}
+    steps:
+      - name: Determine latest stable Go version
+        id: version
+        shell: bash
+        run: |
+          version="$(curl -fsSL --retry 3 https://go.dev/VERSION?m=text)"
+          version="${version%%$'\n'*}"
+          if [[ ! "$version" =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Unable to determine the latest stable Go version" >&2
+            exit 1
+          fi
+          echo "go=${version#go}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: [bionic, focal, jammy, noble, resolute]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Prepare image tags
+        id: tags
+        if: github.event_name != 'pull_request'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          IMAGE_NAME: ${{ github.event.repository.name }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          GO_VERSION: ${{ needs.version.outputs.go }}
+          UBUNTU_VERSION: ${{ matrix.ubuntu }}
+        shell: bash
+        run: |
+          if [[ -z "$DOCKERHUB_USERNAME" ]]; then
+            echo "Set the DOCKERHUB_USERNAME repository variable" >&2
+            exit 1
+          fi
+          {
+            echo 'tags<<EOF'
+            echo "ghcr.io/${REPOSITORY,,}:${GO_VERSION}-${UBUNTU_VERSION}"
+            echo "${DOCKERHUB_USERNAME,,}/${IMAGE_NAME,,}:${GO_VERSION}-${UBUNTU_VERSION}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and optionally publish images
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            OSVENDOR=ubuntu
+            OSVERSION=${{ matrix.ubuntu }}
+            GOVERSION=${{ needs.version.outputs.go }}

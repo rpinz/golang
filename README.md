@@ -12,9 +12,27 @@ upstream versions for bionic and focal. The images retain additional build
 tools and include Fossil alongside Git, Mercurial, and Subversion; bionic and
 focal also include Bazaar. Applications may require additional libraries.
 
-Images are published to [Docker Hub](https://hub.docker.com/r/rpinz/golang),
-[GitHub Container Registry](https://github.com/rpinz/golang), and GitLab's
-container registry by the respective build commands.
+The GitHub Actions workflow publishes images to
+[Docker Hub](https://hub.docker.com/r/rpinz/golang) and
+[GitHub Container Registry](https://github.com/rpinz/golang). The local build
+script can also push to GitLab's container registry.
+
+## CI and publishing
+
+Pull requests build all five Ubuntu variants for amd64 and arm64 without
+pushing. Pushes to the default branch, a weekly schedule, and manual runs on
+the default branch build and publish `<go-version>-<ubuntu-codename>` tags to
+both registries. Each run selects the latest stable Go release once for all
+variants; the schedule picks up new Go releases and refreshed base images.
+
+Configure the repository variable `DOCKERHUB_USERNAME` with the Docker Hub
+account username and the repository secret `DOCKERHUB_TOKEN` with an access
+token that can push to that account's image repository. The workflow uses
+`GITHUB_TOKEN` with package-write permission for GHCR; ensure Actions can
+publish packages and that the token has access to any existing GHCR package.
+The Docker Hub image name follows the GitHub repository name, and the GHCR
+image name follows the GitHub owner and repository name. Registry visibility
+is managed separately on each registry.
 
 # PLEASE NOTE: To reduce attack surface in a production environment, these containers should only be used during multi-stage builds as the build container, with run-time containers generated from official builds.
 
